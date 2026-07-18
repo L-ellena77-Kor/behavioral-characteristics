@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<base target="_top">
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+</style>
+</head>
+<body class="min-h-screen bg-stone-50 text-stone-800">
+
+<script>
+  function showFatalError(msg) {
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#fee2e2;color:#991b1b;padding:16px;font-family:monospace;font-size:13px;white-space:pre-wrap;z-index:99999;border-bottom:2px solid #991b1b;';
+    d.textContent = '⚠️ 오류 발생: ' + msg;
+    document.body.appendChild(d);
+  }
+  window.onerror = function(msg, url, line, col) {
+    showFatalError(msg + ' (줄 ' + line + ', 열 ' + col + ')');
+    return false;
+  };
+  window.addEventListener('unhandledrejection', function(e) {
+    var reason = e.reason;
+    var msg = reason && reason.message ? reason.message : JSON.stringify(reason);
+    showFatalError('(비동기) ' + msg);
+  });
+</script>
+
+<!-- ⚠️ 배포한 Apps Script 웹앱 URL을 아래에 붙여넣으세요 -->
+<script>
+  const API_URL = "https://script.google.com/macros/s/AKfycbwK9HUtwNeFA_B-kwU_2qyA6dkzJQmi2vPLaCCUT5-te6xgHq1nhill095aSWg8GGXy/exec";
+</script>
+
+<div id="pin-screen" class="min-h-screen flex items-center justify-center px-4">
+  <div class="bg-white border border-stone-200 rounded-xl p-6 w-full max-w-xs">
+    <h1 class="text-center font-semibold text-slate-800 mb-1">📓 행동특성 누가기록</h1>
+    <p class="text-center text-xs text-stone-400 mb-4">PIN을 입력해 주세요</p>
+    <input id="pin-input" type="password" inputmode="numeric" autocomplete="off"
+      class="w-full text-center text-lg tracking-widest border border-stone-200 rounded-lg px-3 py-2 mb-2" />
+    <p id="pin-error" class="hidden text-xs text-rose-600 text-center mb-2"></p>
+    <button id="pin-submit" class="w-full bg-slate-800 text-white text-sm font-medium py-2.5 rounded-lg">확인</button>
+  </div>
+</div>
+
+<div id="loading" class="hidden min-h-screen flex items-center justify-center">
+  <p class="text-stone-400 text-sm">불러오는 중…</p>
+</div>
+
+<div id="app" class="hidden">
+  <header class="border-b border-stone-200 bg-white sticky top-0 z-10">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+      <h1 class="font-semibold text-slate-800 tracking-tight">📓 행동특성 누가기록</h1>
+      <span id="header-stats" class="text-xs text-stone-400"></span>
+    </div>
+    <nav class="max-w-5xl mx-auto px-4 flex gap-1 text-sm">
+      <button data-tab="quick" class="tab-btn flex items-center gap-1.5 px-3 py-2 border-b-2 -mb-px">✏️ 빠른 기록</button>
+      <button data-tab="students" class="tab-btn flex items-center gap-1.5 px-3 py-2 border-b-2 -mb-px">👥 학생별 보기</button>
+      <button data-tab="roster" class="tab-btn flex items-center gap-1.5 px-3 py-2 border-b-2 -mb-px">📋 명단 관리</button>
+    </nav>
+  </header>
+  <main class="max-w-5xl mx-auto px-4 py-6">
+    <div id="sync-status" class="hidden mb-4 text-sm bg-rose-50 text-rose-700 border border-rose-200 rounded-lg px-3 py-2"></div>
+    <section id="tab-quick" class="tab-panel grid md:grid-cols-3 gap-6"></section>
+    <section id="tab-students" class="tab-panel hidden grid md:grid-cols-3 gap-6"></section>
+    <section id="tab-roster" class="tab-panel hidden grid md:grid-cols-2 gap-6"></section>
+  </main>
+</div>
+
+<script>
+const CATEGORIES = [
+  { key: "교우관계", base: "bg-sky-50 text-sky-700 border-sky-200", on: "bg-sky-600 border-sky-600" },
+  { key: "갈등상황", base: "bg-rose-50 text-rose-700 border-rose-200", on: "bg-rose-600 border-rose-600" },
+  { key: "배려·협동심", base: "bg-emerald-50 text-emerald-700 border-emerald-200", on: "bg-emerald-600 border-emerald-600" },
+  { key: "책임감", base: "bg-amber-50 text-amber-700 border-amber-200", on: "bg-amber-600 border-amber-600" },
+  { key: "평소 언행", base: "bg-violet-50 text-violet-700 border-violet-200", on: "bg-violet-600 border-violet-600" },
+  { key: "타인 존중", base: "bg-teal-50 text-teal-700 border-teal-200", on: "bg-teal-600 border-teal-600" },
+  { key: "적극성", base: "bg-orange-50 text-orange-700 border-orange-200", on: "bg-orange-600 border-orange-600" },
+  { key: "학급 기여", base: "bg-indigo-50 text-indigo-700 border-indigo-200", on: "bg-indigo-600 border-indigo-600" },
+  { key: "봉사심·호의", base: "bg-pink-50 text-pink-700 border-pink-200", on: "bg-pink-600 border-pink-600" },
+  { key: "소통 능력", base: "bg-cyan-50 text-cyan-700 border-cyan-200", on: "bg-cyan-600 border-cyan-600" },
+  { key: "노력·성장", base: "bg-lime-50 text-lime-700 border-lime-200", on: "bg-lime-600 border-lime-600" },
+  { key: "자아 성찰", base: "bg-purple-50 text-purple-700 border-purple-200", on: "bg-purple-600 border-purple-600" },
+];
+const SENTIMENTS = [
+  { key: "긍정", cls: "bg-emerald-600 text-white border-emerald-600" },
+  { key: "중립", cls: "bg-slate-500 text-white border-slate-500" },
+  { key: "성장필요", cls: "bg-amber-600 text-white border-amber-600" },
+];
+const DEFAULT_ROSTER = ["고아라","권순효","권은서","김민구","김시우","김시훈","김윤아","김은혜","김재아","김준우","박윤슬","박정원","박준서","배서준","양지유","윤혜인","이도윤","이서영","이선경","이윤슬","이지운","이지율","이치윤","임세진","임채희","정가람","주시윤","최하늘","허건","현서원"];
+
+let PIN = sessionStorage.getItem("blr_pin") || "";
+let state = { students: [], entries: [], tab: "quick",
+  formStudentIds: [], formDate: todayStr(), formCats: [], formSentiment: "중립", formText: "", cleanedPreview: null,
+  studentSearch: "", viewStudentId: "", viewFilterCat: "전체" };
+let isRecording = false, recognition = null;
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+
+/* ---------- Apps Script REST API 래퍼 ---------- */
+async function call(fnName, ...args) {
+  if (fnName === "getAllData") {
+    const res = await fetch(API_URL + "?pin=" + encodeURIComponent(PIN));
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    return data;
+  }
+  const body = { action: fnName, pin: PIN };
+  if (fnName === "bulkAddStudents") body.names = args[0];
+  else if (fnName === "addStudent") body.name = args[0];
+  else if (fnName === "updateStudent") { body.id = args[0]; body.field = args[1]; body.value = args[2]; }
+  else if (fnName === "deleteStudent") body.id = args[0];
+  else if (fnName === "addEntry") { body.studentIds = args[0]; body.entry = args[1]; }
+  else if (fnName === "deleteEntry") body.id = args[0];
+  else if (fnName === "cleanupText") body.rawText = args[0];
+  else if (fnName === "ocrCleanup") body.image = args[0];
+  const res = await fetch(API_URL, { method: "POST", body: JSON.stringify(body) });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  if (fnName === "cleanupText" || fnName === "ocrCleanup") return data.text;
+  return data;
+}
+
+async function tryPin(pin) {
+  const btn = document.getElementById("pin-submit");
+  const errEl = document.getElementById("pin-error");
+  errEl.classList.add("hidden");
+  btn.disabled = true; btn.textContent = "확인 중…";
+  PIN = pin;
+  try {
+    const data = await call("getAllData");
+    sessionStorage.setItem("blr_pin", pin);
+    state.students = data.students; state.entries = data.entries;
+    if (state.students.length === 0) {
+      const data2 = await call("bulkAddStudents", DEFAULT_ROSTER);
+      state.students = data2.students; state.entries = data2.entries;
+    }
+    document.getElementById("pin-screen").classList.add("hidden");
+    document.getElementById("app").classList.remove("hidden");
+    try { setTab("quick"); } catch (err) { showFatalError("화면 그리기 중 오류: " + err.message); }
+  } catch (err) {
+    const msg = String(err.message || err);
+    let text = "PIN이 올바르지 않습니다.";
+    if (msg.indexOf("LOCKED") !== -1) text = "너무 많이 틀려 5분간 잠겼습니다. 잠시 후 다시 시도해 주세요.";
+    if (msg.indexOf("NOT_SETUP") !== -1) text = "PIN이 아직 설정되지 않았습니다. 구글시트의 '행동특성 관리' 메뉴에서 PIN을 먼저 설정해 주세요.";
+    errEl.textContent = text;
+    errEl.classList.remove("hidden");
+  } finally {
+    btn.disabled = false; btn.textContent = "확인";
+  }
+}
+
+if (!API_URL || API_URL.indexOf("PASTE_YOUR") === 0) {
+  document.getElementById("pin-screen").innerHTML =
+    '<p class="text-rose-600 text-sm text-center px-4">index.html 상단의 API_URL 값을 Apps Script 배포 URL로 바꿔주세요.</p>';
+} else {
+  document.getElementById("pin-submit").onclick = () => tryPin(document.getElementById("pin-input").value.trim());
+  document.getElementById("pin-input").onkeydown = e => { if (e.key === "Enter") tryPin(e.target.value.trim()); };
+  if (PIN) tryPin(PIN);
+}
+
+/* ---------- 렌더링 ---------- */
+
+function sortedStudents() { return [...state.students].sort((a,b) => (Number(a.number)||0) - (Number(b.number)||0)); }
+function studentName(id) { const s = state.students.find(s => s.id === id); return s ? s.name : "(삭제된 학생)"; }
+function catChip(c, on) { return `<button class="toggle-cat px-2.5 py-1 rounded-full text-xs border ${on ? c.on + " text-white" : c.base}" data-on="${on}" data-cat="${c.key}">${c.key}</button>`; }
+function escapeHtml(s) { const d = document.createElement("div"); d.textContent = s||""; return d.innerHTML; }
+function escapeAttr(s) { return (s||"").replace(/"/g,"&quot;"); }
+function showSync(msg) { const el = document.getElementById("sync-status"); el.textContent = msg; el.classList.remove("hidden"); }
+function hideSync() { document.getElementById("sync-status").classList.add("hidden"); }
+
+function updateHeader() { document.getElementById("header-stats").textContent = `학생 ${state.students.length}명 · 기록 ${state.entries.length}건`; }
+
+function setTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll(".tab-btn").forEach(b => {
+    const active = b.dataset.tab === tab;
+    b.classList.toggle("border-slate-700", active);
+    b.classList.toggle("text-slate-800", active);
+    b.classList.toggle("font-medium", active);
+    b.classList.toggle("border-transparent", !active);
+    b.classList.toggle("text-stone-400", !active);
+  });
+  document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+  document.getElementById("tab-" + tab).classList.remove("hidden");
+  render();
+}
+document.querySelectorAll(".tab-btn").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+
+function render() {
+  updateHeader();
+  if (state.tab === "quick") renderQuick();
+  if (state.tab === "students") renderStudents();
+  if (state.tab === "roster") renderRoster();
+}
+
+function renderQuick() {
+  const el = document.getElementById("tab-quick");
+  const roster = sortedStudents();
+  const recents = state.formStudentId ? state.entries.filter(e => e.studentId === state.formStudentId)
+    .sort((a,b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0,4) : [];
+  el.innerHTML = `
+    <div class="md:col-span-2 bg-white border border-stone-200 rounded-xl p-5">
+      <label class="text-xs font-medium text-stone-500 block mb-1">학생 번호 선택 (복수 선택 가능)</label>
+      <div class="grid grid-cols-6 sm:grid-cols-8 gap-1.5 mb-4">
+        ${roster.map(s => `<button class="pick-student aspect-square rounded-lg text-sm font-medium border flex items-center justify-center ${state.formStudentIds.includes(s.id) ? "bg-slate-800 text-white border-slate-800" : "bg-white text-stone-600 border-stone-200 hover:border-stone-300"}" data-id="${s.id}" title="${escapeAttr(s.name)}">${s.number}</button>`).join("")}
+      </div>
+      ${state.formStudentIds.length ? `<p class="text-sm text-stone-500 mb-4">선택됨: <span class="font-medium text-stone-800">${state.formStudentIds.map(studentName).join(", ")}</span></p>` : ""}
+      <div class="flex items-center gap-4 mb-4 flex-wrap">
+        <div>
+          <label class="text-xs font-medium text-stone-500">날짜</label>
+          <input id="form-date" type="date" value="${state.formDate}" class="block mt-1 border border-stone-200 rounded-lg text-sm px-2 py-1.5" />
+        </div>
+        <div>
+          <label class="text-xs font-medium text-stone-500 block mb-1">관찰 성격</label>
+          <div class="flex gap-1">
+            ${SENTIMENTS.map(s => `<button class="pick-sentiment px-2.5 py-1 rounded-full text-xs border ${state.formSentiment===s.key ? s.cls : "bg-white text-stone-500 border-stone-200"}" data-key="${s.key}">${s.key}</button>`).join("")}
+          </div>
+        </div>
+      </div>
+      <label class="text-xs font-medium text-stone-500 block mb-1">행동특성 항목 (복수 선택)</label>
+      <div class="flex flex-wrap gap-1.5 mb-4">${CATEGORIES.map(c => catChip(c, state.formCats.includes(c.key))).join("")}</div>
+      <label class="text-xs font-medium text-stone-500 block mb-1">관찰 내용</label>
+      <div class="relative">
+        <textarea id="form-text" rows="5" placeholder="관찰한 행동을 적어 주세요. 마이크로 말하거나 사진으로 불러올 수도 있습니다." class="w-full border border-stone-200 rounded-lg text-sm px-3 py-2 pr-20 resize-none">${state.formText}</textarea>
+        <div class="absolute right-2 top-2 flex flex-col gap-1.5">
+          <button id="mic-btn" class="p-2 rounded-full ${isRecording ? "bg-rose-600 text-white animate-pulse" : "bg-stone-100 text-stone-600"}">${isRecording ? "⏹" : "🎤"}</button>
+          <button id="photo-btn" class="p-2 rounded-full bg-stone-100 text-stone-600">📷</button>
+        </div>
+      </div>
+      <input type="file" id="photo-input" accept="image/*" class="hidden" />
+      <div class="flex justify-end mt-2">
+        <button id="cleanup-btn" class="text-xs px-3 py-1.5 border border-stone-200 rounded-lg text-stone-600 hover:bg-stone-50" ${!state.formText.trim() ? "disabled" : ""}>🪄 AI로 문장 정리</button>
+      </div>
+      ${state.cleanedPreview !== null ? `
+      <div class="mt-2 border border-indigo-200 bg-indigo-50 rounded-lg p-3">
+        <p class="text-xs font-medium text-indigo-700 mb-1">정리 결과입니다. 이대로 적용할까요, 더 다듬을까요?</p>
+        <p class="text-sm text-stone-700 leading-relaxed mb-2">${escapeHtml(state.cleanedPreview)}</p>
+        <div class="flex gap-2">
+          <button id="apply-cleanup" class="text-xs px-3 py-1.5 bg-indigo-600 text-white rounded-lg">이대로 적용</button>
+          <button id="recleanup" class="text-xs px-3 py-1.5 bg-white border border-indigo-300 text-indigo-700 rounded-lg">다시 다듬기</button>
+          <button id="cancel-cleanup" class="text-xs px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-stone-600">취소(원문 유지)</button>
+        </div>
+      </div>` : ""}
+      <button id="save-entry" class="mt-4 w-full bg-slate-800 disabled:bg-stone-200 disabled:text-stone-400 text-white text-sm font-medium py-2.5 rounded-lg" ${(!state.formStudentIds.length || !state.formText.trim()) ? "disabled" : ""}>기록 저장 ${state.formStudentIds.length > 1 ? `(${state.formStudentIds.length}명 각각 저장)` : ""}</button>
+    </div>
+    <div class="bg-white border border-stone-200 rounded-xl p-5">
+      <h2 class="text-sm font-medium text-stone-600 mb-3">${state.formStudentIds.length === 1 ? studentName(state.formStudentIds[0]) + " 최근 기록" : "학생을 한 명 선택하면 최근 기록이 표시됩니다"}</h2>
+      <div class="space-y-3">
+        ${recents.map(e => `<div class="text-xs border-l-2 border-stone-200 pl-2.5"><div class="text-stone-400 mb-0.5">${e.date}</div><div class="text-stone-700 leading-relaxed">${escapeHtml(e.text)}</div></div>`).join("") || (state.formStudentIds.length === 1 ? `<p class="text-xs text-stone-400">아직 기록이 없습니다.</p>` : "")}
+      </div>
+    </div>`;
+  el.querySelectorAll(".pick-student").forEach(b => b.onclick = () => {
+    const id = b.dataset.id;
+    state.formStudentIds = state.formStudentIds.includes(id) ? state.formStudentIds.filter(x => x!==id) : [...state.formStudentIds, id];
+    renderQuick();
+  });
+  document.getElementById("form-date").onchange = e => state.formDate = e.target.value;
+  el.querySelectorAll(".pick-sentiment").forEach(b => b.onclick = () => { state.formSentiment = b.dataset.key; renderQuick(); });
+  el.querySelectorAll(".toggle-cat").forEach(b => b.onclick = () => {
+    const c = b.dataset.cat;
+    state.formCats = state.formCats.includes(c) ? state.formCats.filter(x => x!==c) : [...state.formCats, c];
+    renderQuick();
+  });
+  document.getElementById("form-text").oninput = e => {
+    state.formText = e.target.value;
+    document.getElementById("save-entry").disabled = !state.formStudentIds.length || !state.formText.trim();
+    const cb = document.getElementById("cleanup-btn");
+    if (cb) cb.disabled = !state.formText.trim();
+  };
+  document.getElementById("mic-btn").onclick = toggleRecording;
+  document.getElementById("photo-btn").onclick = () => document.getElementById("photo-input").click();
+  document.getElementById("photo-input").onchange = handlePhoto;
+  document.getElementById("save-entry").onclick = saveEntry;
+  const cleanupBtn = document.getElementById("cleanup-btn");
+  if (cleanupBtn) cleanupBtn.onclick = () => runCleanup(state.formText);
+  const applyBtn = document.getElementById("apply-cleanup");
+  if (applyBtn) applyBtn.onclick = () => {
+    state.formText = state.cleanedPreview;
+    state.cleanedPreview = null;
+    autoDetectStudents_();
+    renderQuick();
+  };
+  const recleanupBtn = document.getElementById("recleanup");
+  if (recleanupBtn) recleanupBtn.onclick = () => runCleanup(state.cleanedPreview);
+  const cancelBtn = document.getElementById("cancel-cleanup");
+  if (cancelBtn) cancelBtn.onclick = () => { state.cleanedPreview = null; renderQuick(); };
+}
+
+async function runCleanup(sourceText) {
+  const btn = document.getElementById("cleanup-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "정리 중…"; }
+  hideSync();
+  try {
+    state.cleanedPreview = await call("cleanupText", sourceText);
+  } catch (e) {
+    const msg = String(e.message || e);
+    if (msg.indexOf("NO_API_KEY") !== -1) showSync("Gemini API 키가 설정되지 않았습니다. Apps Script에서 setupGeminiKey()를 먼저 실행해 주세요.");
+    else showSync("문장 정리에 실패했습니다.");
+  }
+  renderQuick();
+}
+
+async function handlePhoto(e) {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  const photoBtn = document.getElementById("photo-btn");
+  photoBtn.disabled = true; photoBtn.textContent = "⏳";
+  hideSync();
+  try {
+    const base64 = await resizeAndEncode_(file);
+    state.cleanedPreview = await call("ocrCleanup", base64);
+  } catch (err) {
+    const msg = String(err.message || err);
+    if (msg.indexOf("NO_API_KEY") !== -1) showSync("Gemini API 키가 설정되지 않았습니다. Apps Script에서 setupGeminiKey()를 먼저 실행해 주세요.");
+    else showSync("사진에서 글자를 읽어오지 못했습니다.");
+  }
+  renderQuick();
+}
+
+function resizeAndEncode_(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = ev => {
+      const img = new Image();
+      img.onerror = reject;
+      img.onload = () => {
+        const maxDim = 1600;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const scale = maxDim / Math.max(width, height);
+          width = Math.round(width * scale); height = Math.round(height * scale);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width; canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.75).split(",")[1]);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// 정리된 텍스트 안에 명단 학생 이름이 등장하면 관련 학생으로 자동 추가 제안 (선택은 계속 수정 가능)
+function autoDetectStudents_() {
+  state.students.forEach(s => {
+    if (state.formText.includes(s.name) && !state.formStudentIds.includes(s.id)) {
+      state.formStudentIds.push(s.id);
+    }
+  });
+}
+
+async function saveEntry() {
+  const entry = { date: state.formDate, categories: state.formCats, sentiment: state.formSentiment, text: state.formText.trim() };
+  const btn = document.getElementById("save-entry");
+  btn.disabled = true; btn.textContent = "저장 중…";
+  hideSync();
+  try {
+    const data = await call("addEntry", state.formStudentIds, entry);
+    state.students = data.students; state.entries = data.entries;
+    state.formText = ""; state.formCats = []; state.formSentiment = "중립"; state.cleanedPreview = null; state.formStudentIds = [];
+  } catch (e) { showSync("저장에 실패했습니다. 연결을 확인해 주세요."); }
+  renderQuick(); updateHeader();
+}
+
+function toggleRecording() {
+  if (isRecording) { recognition && recognition.stop(); isRecording = false; renderQuick(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert("이 브라우저에서는 음성 인식을 지원하지 않습니다. 텍스트로 입력해 주세요."); return; }
+  recognition = new SR();
+  recognition.lang = "ko-KR"; recognition.interimResults = false; recognition.continuous = false;
+  recognition.onresult = e => {
+    const t = e.results[0][0].transcript;
+    state.formText = state.formText ? state.formText + " " + t : t;
+    state.cleanedPreview = null;
+    renderQuick();
+  };
+  recognition.onerror = () => { isRecording = false; renderQuick(); };
+  recognition.onend = () => { isRecording = false; renderQuick(); };
+  recognition.start(); isRecording = true; renderQuick();
+}
+
+function renderStudents() {
+  const el = document.getElementById("tab-students");
+  const list = sortedStudents();
+  const viewEntries = state.viewStudentId ? state.entries.filter(e => e.studentId === state.viewStudentId)
+    .filter(e => state.viewFilterCat === "전체" || e.categories.includes(state.viewFilterCat))
+    .sort((a,b) => (a.date < b.date ? 1 : -1)) : [];
+  el.innerHTML = `
+    <div class="bg-white border border-stone-200 rounded-xl p-3 h-fit max-h-[70vh] overflow-y-auto">
+      ${list.map(s => `<button class="pick-view-student w-full text-left px-3 py-2 rounded-lg text-sm flex justify-between items-center ${state.viewStudentId===s.id ? "bg-slate-800 text-white" : "hover:bg-stone-50 text-stone-700"}" data-id="${s.id}"><span>${s.number}. ${s.name}</span><span class="text-xs ${state.viewStudentId===s.id?"text-stone-300":"text-stone-400"}">${state.entries.filter(e=>e.studentId===s.id).length}</span></button>`).join("") || `<p class="text-xs text-stone-400 px-2 py-4">등록된 학생이 없습니다.</p>`}
+    </div>
+    <div class="md:col-span-2 bg-white border border-stone-200 rounded-xl p-5">
+      ${!state.viewStudentId ? `<p class="text-sm text-stone-400">왼쪽에서 학생을 선택해 주세요.</p>` : `
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-medium text-stone-800">${studentName(state.viewStudentId)}</h2>
+          <button id="copy-log" class="flex items-center gap-1 text-xs px-2.5 py-1.5 border border-stone-200 rounded-lg text-stone-600">📋 전체 기록 복사</button>
+        </div>
+        <div class="flex flex-wrap gap-1.5 mb-4">
+          <button class="pick-filter-cat px-2.5 py-1 rounded-full text-xs border ${state.viewFilterCat==="전체"?"bg-slate-800 text-white border-slate-800":"bg-white text-stone-500 border-stone-200"}" data-cat="전체">전체</button>
+          ${CATEGORIES.map(c => catChip(c, state.viewFilterCat===c.key).replace("toggle-cat","pick-filter-cat")).join("")}
+        </div>
+        <div class="space-y-3">
+          ${viewEntries.map(e => `<div class="border border-stone-100 rounded-lg p-3 relative group">
+            <div class="flex items-center gap-2 mb-1.5 flex-wrap">
+              <span class="text-xs text-stone-400">${e.date}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded-full ${(SENTIMENTS.find(s=>s.key===e.sentiment)||{}).cls||""}">${e.sentiment}</span>
+              ${e.categories.map(c => `<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-stone-100 text-stone-500">${c}</span>`).join("")}
+            </div>
+            <p class="text-sm text-stone-700 leading-relaxed pr-6">${escapeHtml(e.text)}</p>
+            ${e.relatedNames ? `<p class="text-xs text-stone-400 mt-1">🔗 관련 학생: ${escapeHtml(e.relatedNames)}</p>` : ""}
+            <button class="del-entry absolute top-3 right-3 text-stone-300 hover:text-rose-500" data-id="${e.id}">✕</button>
+          </div>`).join("") || `<p class="text-sm text-stone-400">해당하는 기록이 없습니다.</p>`}
+        </div>`}
+    </div>`;
+  el.querySelectorAll(".pick-view-student").forEach(b => b.onclick = () => { state.viewStudentId = b.dataset.id; state.viewFilterCat="전체"; renderStudents(); });
+  el.querySelectorAll(".pick-filter-cat").forEach(b => b.onclick = () => { state.viewFilterCat = b.dataset.cat; renderStudents(); });
+  const copyBtn = document.getElementById("copy-log");
+  if (copyBtn) copyBtn.onclick = () => {
+    const lines = viewEntries.map(e => `[${e.date}] (${e.categories.join(", ")||"미분류"}) ${e.text}${e.relatedNames ? " (관련 학생: "+e.relatedNames+")" : ""}`);
+    const text = `${studentName(state.viewStudentId)} 행동특성 누가기록\n\n${lines.join("\n")}`;
+    navigator.clipboard.writeText(text).then(() => { copyBtn.textContent = "✅ 복사됨"; setTimeout(()=>copyBtn.textContent="📋 전체 기록 복사",1500); });
+  };
+  el.querySelectorAll(".del-entry").forEach(b => b.onclick = async () => {
+    hideSync();
+    try { const data = await call("deleteEntry", b.dataset.id); state.students=data.students; state.entries=data.entries; }
+    catch(e) { showSync("삭제에 실패했습니다."); }
+    renderStudents(); updateHeader();
+  });
+}
+
+function renderRoster() {
+  const el = document.getElementById("tab-roster");
+  const list = sortedStudents();
+  el.innerHTML = `
+    <div class="bg-white border border-stone-200 rounded-xl p-5">
+      <h2 class="text-sm font-medium text-stone-600 mb-2">일괄 추가</h2>
+      <p class="text-xs text-stone-400 mb-2">한 줄에 한 명씩 붙여넣으세요. (번호는 자동 부여)</p>
+      <textarea id="bulk-names" rows="10" placeholder="김철수\n이영희\n..." class="w-full border border-stone-200 rounded-lg text-sm px-3 py-2 resize-none mb-2"></textarea>
+      <button id="bulk-add" class="w-full bg-slate-800 text-white text-sm font-medium py-2 rounded-lg">일괄 추가</button>
+      <div class="mt-5 flex gap-2">
+        <input id="single-name" placeholder="학생 이름 한 명 추가" class="flex-1 border border-stone-200 rounded-lg text-sm px-3 py-2" />
+        <button id="single-add" class="px-3 py-2 bg-stone-100 rounded-lg text-stone-600">➕</button>
+      </div>
+    </div>
+    <div class="bg-white border border-stone-200 rounded-xl p-3 max-h-[75vh] overflow-y-auto">
+      <h2 class="text-sm font-medium text-stone-600 px-2 py-1 mb-1">명단 (${list.length}명) · 청소구역 / 1인 1역</h2>
+      <div class="space-y-1">
+        ${list.map(s => `<div class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-stone-50">
+          <span class="text-xs text-stone-400 w-6 shrink-0">${s.number}</span>
+          <input data-id="${s.id}" data-field="name" value="${escapeAttr(s.name)}" class="edit-field w-20 text-sm border-b border-transparent hover:border-stone-200 focus:border-slate-400 outline-none bg-transparent" />
+          <input data-id="${s.id}" data-field="zone" value="${escapeAttr(s.zone||"")}" placeholder="청소구역" class="edit-field w-20 text-xs text-stone-500 border-b border-transparent hover:border-stone-200 focus:border-slate-400 outline-none bg-transparent" />
+          <input data-id="${s.id}" data-field="job" value="${escapeAttr(s.job||"")}" placeholder="1인 1역" class="edit-field w-20 text-xs text-stone-500 border-b border-transparent hover:border-stone-200 focus:border-slate-400 outline-none bg-transparent" />
+          <button class="del-student ml-auto text-stone-300 hover:text-rose-500" data-id="${s.id}">✕</button>
+        </div>`).join("") || `<p class="text-xs text-stone-400 px-2 py-4">아직 학생이 없습니다.</p>`}
+      </div>
+    </div>`;
+  document.getElementById("bulk-add").onclick = async () => {
+    const names = document.getElementById("bulk-names").value.split("\n").map(s=>s.trim()).filter(Boolean);
+    if (!names.length) return;
+    hideSync();
+    try { const data = await call("bulkAddStudents", names); state.students=data.students; state.entries=data.entries; }
+    catch(e) { showSync("추가에 실패했습니다."); }
+    renderRoster(); updateHeader();
+  };
+  document.getElementById("single-add").onclick = async () => {
+    const name = document.getElementById("single-name").value.trim();
+    if (!name) return;
+    hideSync();
+    try { const data = await call("addStudent", name); state.students=data.students; state.entries=data.entries; }
+    catch(e) { showSync("추가에 실패했습니다."); }
+    renderRoster(); updateHeader();
+  };
+  el.querySelectorAll(".edit-field").forEach(inp => inp.onchange = async () => {
+    hideSync();
+    try { const data = await call("updateStudent", inp.dataset.id, inp.dataset.field, inp.value); state.students=data.students; state.entries=data.entries; }
+    catch(e) { showSync("수정에 실패했습니다."); }
+  });
+  el.querySelectorAll(".del-student").forEach(b => b.onclick = async () => {
+    if (!confirm("이 학생과 관련된 기록도 함께 삭제됩니다. 계속할까요?")) return;
+    hideSync();
+    try { const data = await call("deleteStudent", b.dataset.id); state.students=data.students; state.entries=data.entries; }
+    catch(e) { showSync("삭제에 실패했습니다."); }
+    renderRoster(); updateHeader();
+  });
+}
+</script>
+</body>
+</html>
