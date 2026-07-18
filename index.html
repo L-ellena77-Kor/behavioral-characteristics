@@ -111,7 +111,8 @@ const SENTIMENTS = [
   { key: "중립", cls: "bg-slate-500 text-white border-slate-500" },
   { key: "성장필요", cls: "bg-amber-600 text-white border-amber-600" },
 ];
-const DEFAULT_ROSTER = ["고아라","권순효","권은서","김민구","김시우","김시훈","김윤아","김은혜","김재아","김준우","박윤슬","박정원","박준서","배서준","양지유","윤혜인","이도윤","이서영","이선경","이윤슬","이지운","이지율","이치윤","임세진","임채희","정가람","주시윤","최하늘","허건","현서원"];
+// 학생 명단은 구글시트(비공개)에만 저장됩니다. 공개되는 이 파일에는 실명을 넣지 않습니다.
+const DEFAULT_ROSTER = [];
 
 let PIN = sessionStorage.getItem("blr_pin") || "";
 let state = { students: [], entries: [], tab: "quick",
@@ -158,10 +159,6 @@ async function tryPin(pin) {
     const data = await call("getAllData");
     sessionStorage.setItem("blr_pin", pin);
     state.students = data.students; state.entries = data.entries;
-    if (state.students.length === 0) {
-      const data2 = await call("bulkAddStudents", DEFAULT_ROSTER);
-      state.students = data2.students; state.entries = data2.entries;
-    }
     document.getElementById("pin-screen").classList.add("hidden");
     document.getElementById("app").classList.remove("hidden");
     try { setTab("quick"); } catch (err) { showFatalError("화면 그리기 중 오류: " + err.message); }
