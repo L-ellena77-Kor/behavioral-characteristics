@@ -70,20 +70,42 @@
 </div>
 
 <script>
-const CATEGORIES = [
-  { key: "교우관계", base: "bg-sky-50 text-sky-700 border-sky-200", on: "bg-sky-600 border-sky-600" },
-  { key: "갈등상황", base: "bg-rose-50 text-rose-700 border-rose-200", on: "bg-rose-600 border-rose-600" },
-  { key: "배려·협동심", base: "bg-emerald-50 text-emerald-700 border-emerald-200", on: "bg-emerald-600 border-emerald-600" },
-  { key: "책임감", base: "bg-amber-50 text-amber-700 border-amber-200", on: "bg-amber-600 border-amber-600" },
-  { key: "평소 언행", base: "bg-violet-50 text-violet-700 border-violet-200", on: "bg-violet-600 border-violet-600" },
-  { key: "타인 존중", base: "bg-teal-50 text-teal-700 border-teal-200", on: "bg-teal-600 border-teal-600" },
-  { key: "적극성", base: "bg-orange-50 text-orange-700 border-orange-200", on: "bg-orange-600 border-orange-600" },
-  { key: "학급 기여", base: "bg-indigo-50 text-indigo-700 border-indigo-200", on: "bg-indigo-600 border-indigo-600" },
-  { key: "봉사심·호의", base: "bg-pink-50 text-pink-700 border-pink-200", on: "bg-pink-600 border-pink-600" },
-  { key: "소통 능력", base: "bg-cyan-50 text-cyan-700 border-cyan-200", on: "bg-cyan-600 border-cyan-600" },
-  { key: "노력·성장", base: "bg-lime-50 text-lime-700 border-lime-200", on: "bg-lime-600 border-lime-600" },
-  { key: "자아 성찰", base: "bg-purple-50 text-purple-700 border-purple-200", on: "bg-purple-600 border-purple-600" },
+const CATEGORY_GROUPS = [
+  {
+    name: "인성 및 사회성",
+    items: [
+      { key: "협동", base: "bg-emerald-50 text-emerald-700 border-emerald-200", on: "bg-emerald-600 border-emerald-600" },
+      { key: "배려", base: "bg-teal-50 text-teal-700 border-teal-200", on: "bg-teal-600 border-teal-600" },
+      { key: "나눔과 봉사", base: "bg-pink-50 text-pink-700 border-pink-200", on: "bg-pink-600 border-pink-600" },
+      { key: "타인 존중", base: "bg-cyan-50 text-cyan-700 border-cyan-200", on: "bg-cyan-600 border-cyan-600" },
+      { key: "갈등 관리", base: "bg-rose-50 text-rose-700 border-rose-200", on: "bg-rose-600 border-rose-600" },
+      { key: "교우관계", base: "bg-sky-50 text-sky-700 border-sky-200", on: "bg-sky-600 border-sky-600" },
+      { key: "소통 능력", base: "bg-blue-50 text-blue-700 border-blue-200", on: "bg-blue-600 border-blue-600" },
+    ],
+  },
+  {
+    name: "학교 생활 및 기본 생활 습관",
+    items: [
+      { key: "규칙 준수", base: "bg-slate-50 text-slate-700 border-slate-200", on: "bg-slate-600 border-slate-600" },
+      { key: "성실성·책임감", base: "bg-amber-50 text-amber-700 border-amber-200", on: "bg-amber-600 border-amber-600" },
+      { key: "정서적 안정", base: "bg-violet-50 text-violet-700 border-violet-200", on: "bg-violet-600 border-violet-600" },
+      { key: "학급 기여", base: "bg-indigo-50 text-indigo-700 border-indigo-200", on: "bg-indigo-600 border-indigo-600" },
+      { key: "평소 언행", base: "bg-stone-100 text-stone-700 border-stone-300", on: "bg-stone-600 border-stone-600" },
+    ],
+  },
+  {
+    name: "학습 및 지적 특성",
+    items: [
+      { key: "자기주도성", base: "bg-orange-50 text-orange-700 border-orange-200", on: "bg-orange-600 border-orange-600" },
+      { key: "창의성", base: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200", on: "bg-fuchsia-600 border-fuchsia-600" },
+      { key: "과제 집착력", base: "bg-red-50 text-red-700 border-red-200", on: "bg-red-600 border-red-600" },
+      { key: "적극성", base: "bg-yellow-50 text-yellow-700 border-yellow-300", on: "bg-yellow-500 border-yellow-500" },
+      { key: "노력·성장", base: "bg-lime-50 text-lime-700 border-lime-200", on: "bg-lime-600 border-lime-600" },
+      { key: "자아 성찰", base: "bg-purple-50 text-purple-700 border-purple-200", on: "bg-purple-600 border-purple-600" },
+    ],
+  },
 ];
+const CATEGORIES = CATEGORY_GROUPS.flatMap(g => g.items);
 const SENTIMENTS = [
   { key: "긍정", cls: "bg-emerald-600 text-white border-emerald-600" },
   { key: "중립", cls: "bg-slate-500 text-white border-slate-500" },
@@ -224,7 +246,13 @@ function renderQuick() {
         </div>
       </div>
       <label class="text-xs font-medium text-stone-500 block mb-1">행동특성 항목 (복수 선택)</label>
-      <div class="flex flex-wrap gap-1.5 mb-4">${CATEGORIES.map(c => catChip(c, state.formCats.includes(c.key))).join("")}</div>
+      <div class="mb-4 space-y-2">
+        ${CATEGORY_GROUPS.map(g => `
+          <div>
+            <p class="text-[11px] font-semibold text-stone-400 mb-1">${g.name}</p>
+            <div class="flex flex-wrap gap-1.5">${g.items.map(c => catChip(c, state.formCats.includes(c.key))).join("")}</div>
+          </div>`).join("")}
+      </div>
       <label class="text-xs font-medium text-stone-500 block mb-1">관찰 내용</label>
       <div class="relative">
         <textarea id="form-text" rows="5" placeholder="관찰한 행동을 적어 주세요. 마이크로 말하거나 사진으로 불러올 수도 있습니다." class="w-full border border-stone-200 rounded-lg text-sm px-3 py-2 pr-20 resize-none">${state.formText}</textarea>
